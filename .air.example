@@ -1,0 +1,10 @@
+# Example per-machine airfield mount config. Copy to `.air` and remove entries
+# not applicable to your machine (e.g., `/run/user/$UID/gdm` on headless lab PCs).
+mounts:
+  - ~/.bash_history
+  - ~/.ssh/authorized_keys
+  - /tmp/.X11-unix
+  - /run/user/$UID/gdm
+  - ~/roboracer_ws/data
+  - ~/roboracer_ws/params
+  - ~/roboracer_ws/scripts

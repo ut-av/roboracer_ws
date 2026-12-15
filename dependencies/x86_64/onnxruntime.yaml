@@ -1,0 +1,7 @@
+name: onnxruntime
+version: 1.0.0
+# CPU onnxruntime wheel from PyPI for x86_64 lab machines.
+# Mirrors dependencies/arm64/onnxruntime.yaml so x86_64 builds do not fall
+# back to a non-existent `ros-jazzy-onnxruntime` apt package.
+pip:
+  - onnxruntime

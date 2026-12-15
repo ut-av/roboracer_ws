@@ -1,0 +1,6 @@
+name: python3-pandas
+version: 1.0.0
+# Installed via apt so pandas matches Ubuntu 24.04 / ROS 2 Jazzy's numpy 1.26 ABI
+# instead of pulling numpy>=2 from PyPI (which breaks cv_bridge and airfield pip-check).
+apt:
+  - python3-pandas

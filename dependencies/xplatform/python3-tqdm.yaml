@@ -1,0 +1,4 @@
+name: python3-tqdm
+version: 1.0.0
+apt:
+  - python3-tqdm
