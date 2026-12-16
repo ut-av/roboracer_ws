@@ -306,7 +306,7 @@ pair_controller() {
     [ -n "$cap" ] && echo "  Battery: ${cap}%"
     echo ""
     echo "If an Airfield plan (e.g. teleop or car_calibration) is already running,"
-    echo "restart the joystick pane (Ctrl-C, Up Arrow, Enter) or run:"
+    echo "restart it so the new controller is picked up:"
     echo "  airfield project down && airfield project up <plan>"
 }
 
