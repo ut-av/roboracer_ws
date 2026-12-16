@@ -40,7 +40,7 @@ subprojects:
     url: https://github.com/ut-av/leg_detector.git
     version: main
   ut_automata:
-    url: https://github.com/ut-amrl/ut_automata.git
+    url: https://github.com/ut-av/ut_automata.git
     version: ros2
   orin_rp2_csi:
     url: https://github.com/ut-av/orin_rp2_csi.git

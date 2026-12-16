@@ -35,7 +35,7 @@ clone_or_pull ros2 https://github.com/ut-amrl/amrl_maps.git amrl_maps
 clone_or_pull master https://github.com/ut-amrl/amrl_msgs.git amrl_msgs
 
 # ut_automata
-clone_or_pull ros2 https://github.com/ut-amrl/ut_automata.git ut_automata
+clone_or_pull ros2 https://github.com/ut-av/ut_automata.git ut_automata
 
 # graph nav
 #clone_or_pull ros2_dev git@github.com:ut-amrl/graph_navigation.git graph_navigation
