@@ -8,3 +8,5 @@ mounts:
   - ~/roboracer_ws/data
   - ~/roboracer_ws/params
   - ~/roboracer_ws/scripts
+  - ~/roboracer_ws/plans
+  - /run/user/$UID/roboracer-plan-control
