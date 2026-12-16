@@ -80,11 +80,28 @@ list_paired() {
 
 show_connected() {
     echo "Connected Bluetooth devices:"
-    bluetoothctl devices Connected 2>/dev/null | while read -r line; do
+    local found_bt=0 line MAC NAME info_out note joy_info
+    while read -r line; do
+        [ -n "$line" ] || continue
+        found_bt=1
         MAC=$(echo "$line" | awk '{print $2}')
         NAME=$(echo "$line" | cut -d' ' -f3-)
-        echo "  $MAC - $NAME"
-    done
+        info_out="$(bluetoothctl info "$MAC" 2>/dev/null || true)"
+        note=""
+        if printf '%s\n' "$info_out" | grep -q "Bonded: no"; then
+            note=" [NOT BONDED - re-run 'airfield run pair-joystick']"
+        fi
+        echo "  $MAC - $NAME$note"
+    done < <(bluetoothctl devices Connected 2>/dev/null || true)
+    if [ "$found_bt" -eq 0 ]; then
+        echo "  (none)"
+    fi
+    joy_info="$(find_joystick_dev || true)"
+    if [ -n "$joy_info" ]; then
+        echo "Joystick device: $joy_info"
+    else
+        echo "Joystick device: (none)"
+    fi
 }
 
 unpair_all() {
@@ -107,17 +124,17 @@ reset_all() {
 }
 
 find_usb_ps4_mac() {
-    local connected
-    connected="$(bluetoothctl devices Connected 2>/dev/null || true)"
-    local p raw mac
+    local p dev_path raw mac
     for p in /sys/class/power_supply/ps-controller-battery-*; do
         [ -e "$p" ] || continue
+        dev_path="$(readlink -f "$p/device" 2>/dev/null || true)"
+        case "$dev_path" in
+            */0003:*|*/usb*) ;;
+            *) continue ;;
+        esac
         raw="${p##*ps-controller-battery-}"
         mac="$(printf '%s' "$raw" | tr '-' ':' | tr '[:lower:]' '[:upper:]')"
         [[ "$mac" =~ ^([0-9A-F]{2}:){5}[0-9A-F]{2}$ ]] || continue
-        if printf '%s\n' "$connected" | grep -qi "$mac"; then
-            continue
-        fi
         printf '%s\n' "$mac"
         return 0
     done
@@ -126,9 +143,14 @@ find_usb_ps4_mac() {
 
 find_usb_ps4_sysfs() {
     local target_mac="$1"
-    local p raw mac
+    local p dev_path raw mac
     for p in /sys/class/power_supply/ps-controller-battery-*; do
         [ -e "$p" ] || continue
+        dev_path="$(readlink -f "$p/device" 2>/dev/null || true)"
+        case "$dev_path" in
+            */0003:*|*/usb*) ;;
+            *) continue ;;
+        esac
         raw="${p##*ps-controller-battery-}"
         mac="$(printf '%s' "$raw" | tr '-' ':' | tr '[:lower:]' '[:upper:]')"
         if [ "$mac" = "$target_mac" ]; then
@@ -179,6 +201,7 @@ pair_controller() {
             wait "$scan_pid" 2>/dev/null || true
         fi
         bluetoothctl scan off >/dev/null 2>&1 || true
+        bluetoothctl pairable off >/dev/null 2>&1 || true
         scan_pid=""
     }
     on_interrupt() {
@@ -219,12 +242,20 @@ pair_controller() {
         fi
     fi
 
-    if bluetoothctl info "$mac" 2>/dev/null | grep -q "Connected: yes"; then
-        echo "Controller $mac is already paired and connected."
+    local existing_info="" joy_info=""
+    existing_info="$(bluetoothctl info "$mac" 2>/dev/null || true)"
+    joy_info="$(find_joystick_dev || true)"
+
+    if printf '%s\n' "$existing_info" | grep -q "Bonded: yes" \
+        && printf '%s\n' "$existing_info" | grep -q "Connected: yes" \
+        && [ -n "$joy_info" ]; then
+        echo "Controller $mac is already bonded and connected ($joy_info)."
     else
+        bluetoothctl disconnect "$mac" >/dev/null 2>&1 || true
         bluetoothctl remove "$mac" >/dev/null 2>&1 || true
 
         trap cleanup_scan EXIT
+        bluetoothctl pairable on >/dev/null
 
         echo "Step 3/3: Hold SHARE + PS (~5 s) until the light bar double-blinks..."
         bluetoothctl --timeout 90 scan on >/dev/null 2>&1 &
@@ -251,15 +282,34 @@ pair_controller() {
             return 1
         fi
 
+        # Trust before pairing so incoming PSM 17 HID connections from the
+        # controller are authorized immediately instead of failing with
+        # "Authentication attempt without agent".
+        bluetoothctl trust "$mac" >/dev/null 2>&1 || true
+
         echo "Found $mac — make sure the controller is still in pairing mode (light bar double-flashing)."
         echo "If it is no longer double-flashing, hold SHARE + PS (~5 s) to put it in pairing mode again."
-        if ! bluetoothctl info "$mac" 2>/dev/null | grep -q "Paired: yes"; then
+        is_bonded_and_paired() {
+            local info
+            info="$(bluetoothctl info "$mac" 2>/dev/null || true)"
+            printf '%s\n' "$info" | grep -q "Paired: yes" && printf '%s\n' "$info" | grep -q "Bonded: yes"
+        }
+
+        if ! is_bonded_and_paired; then
             bluetoothctl --agent NoInputNoOutput --timeout 20 pair "$mac" || true
-            if ! bluetoothctl info "$mac" 2>/dev/null | grep -q "Paired: yes"; then
-                echo "Pairing did not complete. Make sure the controller is still double-flashing (hold SHARE + PS ~5 s if not), retrying..."
+            if ! is_bonded_and_paired; then
+                echo "Bonding did not complete. Make sure the controller is still double-flashing (hold SHARE + PS ~5 s if not), retrying..."
                 sleep 2
                 bluetoothctl --agent NoInputNoOutput --timeout 20 pair "$mac" || true
             fi
+        fi
+
+        if ! is_bonded_and_paired; then
+            cleanup_scan
+            trap - EXIT INT TERM
+            echo "ERROR: Failed to bond with $mac (LinkKey not saved; Bonded: no)." >&2
+            echo "Re-run 'airfield run pair-joystick' and hold SHARE + PS until rapid double-blinks." >&2
+            return 1
         fi
 
         bluetoothctl trust "$mac" >/dev/null
@@ -278,31 +328,44 @@ pair_controller() {
 
     trap - INT TERM
 
-    if ! bluetoothctl info "$mac" 2>/dev/null | grep -q "Connected: yes"; then
-        echo "ERROR: Paired $mac, but failed to connect. Press PS once or re-run '$0 pair'." >&2
+    local final_info=""
+    final_info="$(bluetoothctl info "$mac" 2>/dev/null || true)"
+    if ! printf '%s\n' "$final_info" | grep -q "Bonded: yes" \
+        || ! printf '%s\n' "$final_info" | grep -q "Connected: yes"; then
+        echo "ERROR: $mac is not both bonded and connected. Re-run 'airfield run pair-joystick'." >&2
         return 1
     fi
 
-    local joy_info="" tries=0 cap=""
-    while [ "$tries" -lt 10 ]; do
+    local tries=0 cap=""
+    joy_info=""
+    while [ "$tries" -lt 16 ]; do
         joy_info="$(find_joystick_dev || true)"
         [ -n "$joy_info" ] && break
         sleep 0.5
         tries=$((tries + 1))
     done
 
-    ps_path="$(find_usb_ps4_sysfs "$mac" || true)"
-    if [ -n "$ps_path" ] && [ -r "$ps_path/capacity" ]; then
-        cap="$(cat "$ps_path/capacity" 2>/dev/null || true)"
+    if [ -z "$joy_info" ]; then
+        echo "ERROR: Bluetooth connected to $mac, but no /dev/input/js* joystick device was created." >&2
+        echo "Check 'journalctl -u bluetooth -n 30' and re-run 'airfield run pair-joystick'." >&2
+        return 1
     fi
 
+    local p raw cand cap_file=""
+    for p in /sys/class/power_supply/ps-controller-battery-*; do
+        [ -e "$p" ] || continue
+        raw="${p##*ps-controller-battery-}"
+        cand="$(printf '%s' "$raw" | tr '-' ':' | tr '[:lower:]' '[:upper:]')"
+        if [ "$cand" = "$mac" ] && [ -r "$p/capacity" ]; then
+            cap_file="$p/capacity"
+            break
+        fi
+    done
+    [ -n "$cap_file" ] && cap="$(cat "$cap_file" 2>/dev/null || true)"
+
     echo ""
-    echo "Success! Controller $mac is paired, trusted, and connected."
-    if [ -n "$joy_info" ]; then
-        echo "  Joystick device: $joy_info"
-    else
-        echo "  Joystick devices: $(ls /dev/input/js* 2>/dev/null | tr '\n' ' ')"
-    fi
+    echo "Success! Controller $mac is bonded, trusted, and connected."
+    echo "  Joystick device: $joy_info"
     [ -n "$cap" ] && echo "  Battery: ${cap}%"
     echo ""
     echo "If an Airfield plan (e.g. teleop or car_calibration) is already running,"
