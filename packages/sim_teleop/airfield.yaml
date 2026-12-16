@@ -1,0 +1,24 @@
+kind: package
+name: sim_teleop
+# x86_64 runtime image for the ROS side of plans/sim_teleop.yaml (rviz2,
+# av_sim, ut_automata, av_description). The project's root airfield.yaml pins
+# roboracer/l4t-jazzy for the Jetson car; setting base_image here lets
+# sim_teleop build and run on x86_64 Linux workstations without modifying
+# car-targeted packages.
+base_image: osrf/ros:jazzy-desktop
+pull_base_image: true
+dependencies:
+  - rviz2
+  - virtualgl
+  - av_sim
+  - av_description
+  - ut_automata
+  - amrl_msgs
+source_path: .
+ros_distro: jazzy
+colcon_args: --cmake-args -DCMAKE_BUILD_MODE=Simulation
+devices:
+  - /dev/input
+group_add:
+  - "996"
+  - "input"

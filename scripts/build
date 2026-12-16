@@ -66,11 +66,15 @@ for pkg in "${PKGS[@]}"; do
     # (vesc_driver) behind IF(CMAKE_BUILD_MODE MATCHES "Hardware"); without it
     # vesc_driver is never built -> "No executable found". Harmless for packages
     # that don't read CMAKE_BUILD_MODE. This is the on-car build.
+    build_mode="Hardware"
+    if [ "$pkg" = "sim_teleop" ] || [ "$(uname -m)" != "aarch64" ]; then
+        build_mode="Simulation"
+    fi
     airfield package cmd "$pkg" -- bash -lc \
         "cd ~/workspace && export MAKEFLAGS=-j2 CMAKE_BUILD_PARALLEL_LEVEL=2 && \
          colcon build --packages-up-to $pkg --parallel-workers 1 \
          --event-handlers console_direct+ \
-         --cmake-args -DCMAKE_BUILD_MODE=Hardware"
+         --cmake-args -DCMAKE_BUILD_MODE=$build_mode"
     echo
 done
 

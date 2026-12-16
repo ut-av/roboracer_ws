@@ -46,8 +46,10 @@ Taira AMRL Lab Notebook (1).md
 packages/*
 !packages/vnc
 !packages/rviz2
+!packages/sim_teleop
 packages/*/core
 !packages/vnc/.air
 !packages/rviz2/.air
+!packages/sim_teleop/.air
 __pycache__/
 *.py[cod]

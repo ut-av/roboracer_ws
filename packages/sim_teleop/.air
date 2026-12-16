@@ -1,0 +1,5 @@
+mounts:
+  - ~/roboracer_ws/rviz2
+  # Shared X11 socket dir so rviz2 and ut_automata gui can connect to the
+  # simulator container's display :9 (see plans/sim_teleop.yaml).
+  - /tmp/.X11-unix
