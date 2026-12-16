@@ -51,3 +51,13 @@ subprojects:
   librealsense:
     url: https://github.com/nathantsoi/librealsense.git
     version: v2.56.5-l4t36.4.4
+scripts:
+  pair-joystick:
+    cmd: scripts/bluetooth_controller_manager.sh pair
+    description: Pair a PS4 controller over Bluetooth
+  joystick-status:
+    cmd: scripts/bluetooth_controller_manager.sh connected
+    description: Show connected Bluetooth controllers
+  install-ds4-driver:
+    cmd: scripts/install_ds4_driver.sh
+    description: Install the PlayStation controller kernel driver

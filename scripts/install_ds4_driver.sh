@@ -88,6 +88,6 @@ say "loaded: $(modinfo -F filename hid-playstation)"
 cat <<'EOF'
 
 Driver installed. To pair a PS4 controller with THIS car (once per controller):
-  ~/roboracer_ws/scripts/bluetooth_controller_manager.sh pair
+  cd ~/roboracer_ws && airfield run pair-joystick
 Once trusted, the PS button alone reconnects it from then on.
 EOF
