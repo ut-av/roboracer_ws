@@ -251,12 +251,14 @@ pair_controller() {
             return 1
         fi
 
-        echo "Found $mac — pairing, trusting, and connecting..."
+        echo "Found $mac — make sure the controller is still in pairing mode (light bar double-flashing)."
+        echo "If it is no longer double-flashing, hold SHARE + PS (~5 s) to put it in pairing mode again."
         if ! bluetoothctl info "$mac" 2>/dev/null | grep -q "Paired: yes"; then
-            bluetoothctl --agent NoInputNoOutput --timeout 20 pair "$mac" >/dev/null 2>&1 || true
+            bluetoothctl --agent NoInputNoOutput --timeout 20 pair "$mac" || true
             if ! bluetoothctl info "$mac" 2>/dev/null | grep -q "Paired: yes"; then
-                sleep 1
-                bluetoothctl --agent NoInputNoOutput --timeout 20 pair "$mac"
+                echo "Pairing did not complete. Make sure the controller is still double-flashing (hold SHARE + PS ~5 s if not), retrying..."
+                sleep 2
+                bluetoothctl --agent NoInputNoOutput --timeout 20 pair "$mac" || true
             fi
         fi
 
