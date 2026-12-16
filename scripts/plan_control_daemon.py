@@ -13,8 +13,9 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 
 _WINDOWS_RE = re.compile(r"(?m)^windows:")
@@ -125,6 +126,42 @@ def strip_gui_panes(yml_text: str) -> str:
     return "".join(kept)
 
 
+def strip_vnc_panes(yml_text: str) -> str:
+    """Remove any tmuxinator pane line launching `scripts/vnc`."""
+    lines = yml_text.splitlines(keepends=True)
+    kept = [line for line in lines if "scripts/vnc" not in line]
+    return "".join(kept)
+
+
+def detect_vnc_status() -> Tuple[bool, int]:
+    """Detect whether Xvnc is listening and return `(running, port)`."""
+    try:
+        proc = subprocess.run(
+            ["ss", "-tlnp"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        if proc.returncode == 0:
+            for line in proc.stdout.splitlines():
+                if "Xvnc" not in line:
+                    continue
+                fields = line.split()
+                if len(fields) >= 4:
+                    m = re.search(r":(\d+)$", fields[3])
+                    if m:
+                        return True, int(m.group(1))
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+    try:
+        with socket.create_connection(("127.0.0.1", 5909), timeout=0.2):
+            return True, 5909
+    except OSError:
+        return False, 0
+
+
 def yaml_has_display0_gui(yml_text: str) -> bool:
     """Return True if any line in the generated YAML runs `ut_automata gui` on DISPLAY=:0."""
     for line in yml_text.splitlines():
@@ -171,6 +208,7 @@ class PlanController:
         self._busy = False
         self._busy_action = ""
         self._last_error = ""
+        self._vnc_starting_until = 0.0
 
     def _finish(self, error: str = "") -> None:
         with self._lock:
@@ -197,7 +235,11 @@ class PlanController:
     def status(self) -> Dict[str, Any]:
         plans = list_plans(self.ws_dir)
         active = running_plans(plans)
+        vnc_running, vnc_port = detect_vnc_status()
         with self._lock:
+            if vnc_running:
+                self._vnc_starting_until = 0.0
+            vnc_starting = not vnc_running and time.monotonic() < self._vnc_starting_until
             return {
                 "ok": True,
                 "plans": plans,
@@ -205,7 +247,45 @@ class PlanController:
                 "busy": self._busy,
                 "busy_action": self._busy_action,
                 "last_error": self._last_error,
+                "vnc_running": vnc_running,
+                "vnc_port": vnc_port,
+                "vnc_starting": vnc_starting,
             }
+
+    def start_vnc(self) -> Dict[str, Any]:
+        vnc_running, vnc_port = detect_vnc_status()
+        if vnc_running:
+            with self._lock:
+                self._vnc_starting_until = 0.0
+            return {
+                "ok": True,
+                "already_running": True,
+                "vnc_running": True,
+                "vnc_port": vnc_port,
+            }
+
+        with self._lock:
+            if not _is_vnc_container_running():
+                subprocess.Popen(
+                    [
+                        "airfield",
+                        "package",
+                        "cmd",
+                        "vnc",
+                        "--",
+                        "bash",
+                        "-lc",
+                        "$HOME/roboracer_ws/scripts/vnc",
+                    ],
+                    cwd=str(self.ws_dir),
+                    env=env_with_airfield(),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+            self._vnc_starting_until = time.monotonic() + 12.0
+        return {"ok": True, "vnc_starting": True}
 
     def stop(self) -> Dict[str, Any]:
         with self._lock:
@@ -287,11 +367,17 @@ class PlanController:
             yml_text = yml_path.read_text(encoding="utf-8")
 
             gui_alive = is_standalone_gui_running()
-            launch_path = yml_path
+            vnc_alive = _is_vnc_container_running()
+            launch_text = yml_text
             if gui_alive:
-                nogui_path = self.ws_dir / ".airfield" / f"{plan}.nogui.tmuxinator.yml"
-                nogui_path.write_text(strip_gui_panes(yml_text), encoding="utf-8")
-                launch_path = nogui_path
+                launch_text = strip_gui_panes(launch_text)
+            if vnc_alive:
+                launch_text = strip_vnc_panes(launch_text)
+            launch_path = yml_path
+            if launch_text != yml_text:
+                custom_path = self.ws_dir / ".airfield" / f"{plan}.custom.tmuxinator.yml"
+                custom_path.write_text(launch_text, encoding="utf-8")
+                launch_path = custom_path
 
             self._run_cmd(
                 ["tmuxinator", "start", "-p", str(launch_path), "--no-attach"],
@@ -334,6 +420,8 @@ def _handle_request(controller: PlanController, raw: bytes) -> Dict[str, Any]:
         return controller.status()
     if action == "stop":
         return controller.stop()
+    if action == "start_vnc":
+        return controller.start_vnc()
     if action == "start":
         plan = str(req.get("plan", "")).strip()
         caller_display = str(req.get("caller_display", "")).strip()
