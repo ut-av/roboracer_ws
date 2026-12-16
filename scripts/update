@@ -1,0 +1,144 @@
+#!/bin/bash
+#
+# Update Airfield, roboracer_ws, its subpackages, and rebuild the shared workspace
+# without requiring sudo.
+#
+# Usage:
+#   airfield run update
+#   airfield run update -- --check
+#   airfield run update -- --no-build
+
+set -euo pipefail
+
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BOOTSTRAP="$HOME/ot_orin_ros2/scripts/bootstrap.sh"
+
+CHECK_ONLY=0
+NO_BUILD=0
+
+usage() {
+    cat <<EOF
+Usage: scripts/update [options]
+
+  --check      Check what would be updated without modifying anything
+  --no-build   Skip rebuilding workspace packages
+  -h, --help   Show this help message
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --check)    CHECK_ONLY=1 ;;
+        --no-build) NO_BUILD=1 ;;
+        -h|--help)  usage; exit 0 ;;
+        *)
+            echo "Unknown option: $1" >&2
+            usage >&2
+            exit 1
+            ;;
+    esac
+    shift
+done
+
+_refresh_notice_cache() {
+    if [ "$CHECK_ONLY" = 0 ] && [ -x "$HOME/.local/bin/check_updates.sh" ]; then
+        "$HOME/.local/bin/check_updates.sh" --refresh || true
+    fi
+}
+
+if [ -x "$BOOTSTRAP" ]; then
+    stages="airfield,workspace"
+    [ "$NO_BUILD" = 0 ] && stages="$stages,build"
+    args=(--only "$stages" --update)
+    [ "$CHECK_ONLY" = 1 ] && args+=(--check)
+    "$BOOTSTRAP" "${args[@]}"
+    _refresh_notice_cache
+    exit 0
+fi
+
+# Portable fallback for desktops and machines without ~/ot_orin_ros2.
+if command -v airfield >/dev/null 2>&1; then
+    echo "=== Checking Airfield ==="
+    if [ "$CHECK_ONLY" = 1 ]; then
+        rc=0
+        airfield system update --dry-run || rc=$?
+        if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
+            echo "WARN: Airfield update check skipped (exit $rc)" >&2
+        fi
+    else
+        airfield system update || echo "WARN: Airfield update skipped (editable install or offline)" >&2
+    fi
+fi
+
+_https_url() {
+    local url=$1
+    case "$url" in
+        git@github.com:*)       printf 'https://github.com/%s\n' "${url#git@github.com:}" ;;
+        ssh://git@github.com/*) printf 'https://github.com/%s\n' "${url#ssh://git@github.com/}" ;;
+        *)                      printf '%s\n' "$url" ;;
+    esac
+}
+
+_update_repo() {
+    local dir=$1 name=$2 upstream remote branch url tip head
+    upstream=$(git -C "$dir" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || true)
+    if [ -z "$upstream" ]; then
+        echo "  ok: $name (no upstream branch)"
+        return 0
+    fi
+    remote=${upstream%%/*}
+    branch=${upstream#*/}
+    url=$(git -C "$dir" remote get-url "$remote" 2>/dev/null || true)
+    url=$(_https_url "$url")
+    tip=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" \
+        git -C "$dir" ls-remote "$url" "refs/heads/$branch" 2>/dev/null | cut -f1 || true)
+    if [ -z "$tip" ]; then
+        echo "WARN: $name: couldn't reach $url" >&2
+        return 0
+    fi
+    head=$(git -C "$dir" rev-parse HEAD)
+    if [ "$tip" = "$head" ]; then
+        echo "  ok: $name (up to date)"
+        return 0
+    elif git -C "$dir" merge-base --is-ancestor "$tip" HEAD 2>/dev/null; then
+        echo "  ok: $name (ahead of $upstream)"
+        return 0
+    elif [ "$CHECK_ONLY" = 1 ]; then
+        echo "  would update $name from $upstream"
+        return 0
+    elif [ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]; then
+        echo "WARN: $name has uncommitted changes; skipping" >&2
+        return 0
+    fi
+
+    if GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" \
+        git -C "$dir" fetch --quiet "$url" "+refs/heads/$branch:refs/remotes/$upstream" && \
+        git -C "$dir" merge --ff-only --quiet "$upstream"; then
+        echo "  updated $name -> $(git -C "$dir" log -1 --format='%h %s')"
+        if [ -f "$dir/.gitmodules" ]; then
+            GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" \
+                git -C "$dir" submodule update --init --recursive || true
+        fi
+    else
+        echo "WARN: $name: could not fast-forward cleanly; left as is" >&2
+    fi
+}
+
+echo "=== Updating repositories ==="
+[ -d "$PROJECT_ROOT/.git" ] && _update_repo "$PROJECT_ROOT" "$(basename "$PROJECT_ROOT")"
+for d in "$PROJECT_ROOT"/packages/*; do
+    [ -e "$d/.git" ] || continue
+    _update_repo "$d" "${d##*/}"
+done
+
+if [ "$CHECK_ONLY" = 0 ] && command -v airfield >/dev/null 2>&1; then
+    echo "=== Checking subpackages ==="
+    (cd "$PROJECT_ROOT" && airfield subpackages checkout)
+fi
+
+if [ "$CHECK_ONLY" = 0 ] && [ "$NO_BUILD" = 0 ] && [ -x "$PROJECT_ROOT/scripts/build" ]; then
+    echo "=== Rebuilding workspace packages ==="
+    "$PROJECT_ROOT/scripts/build"
+fi
+
+_refresh_notice_cache

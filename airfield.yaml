@@ -61,3 +61,6 @@ scripts:
   install-ds4-driver:
     cmd: scripts/install_ds4_driver.sh
     description: Install the PlayStation controller kernel driver
+  update:
+    cmd: scripts/update
+    description: Update Airfield, workspace repos, and rebuild packages
