@@ -87,13 +87,7 @@ say "loaded: $(modinfo -F filename hid-playstation)"
 # --- 3. next steps ---------------------------------------------------------
 cat <<'EOF'
 
-Driver installed. To pair a controller with THIS car (once per controller):
-  1. Plug the controller in via USB — the 'playstation' driver claims it and
-     runs the activation handshake clones need. Verify + get its Bluetooth MAC:
-         ls /sys/class/power_supply/     ->  ps-controller-battery-<MAC>
-  2. Unplug USB. Hold SHARE + PS ~5 s until the lightbar flashes (pairing mode).
-  3. Pair (substitute the MAC from step 1):
-         bluetoothctl --timeout 30 scan on    # wait for the MAC to appear
-         bluetoothctl pair <MAC> && bluetoothctl trust <MAC> && bluetoothctl connect <MAC>
+Driver installed. To pair a PS4 controller with THIS car (once per controller):
+  ~/roboracer_ws/scripts/bluetooth_controller_manager.sh pair
 Once trusted, the PS button alone reconnects it from then on.
 EOF
