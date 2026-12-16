@@ -20,7 +20,9 @@ navigation
 install
 log
 external
-params/
+params/*
+!params/vesc/
+!params/vesc/**
 core.*
 docker/bash_profile.local
 src/
