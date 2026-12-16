@@ -156,7 +156,6 @@ find_joystick_dev() {
 
 pair_controller() {
     local mac="${1:-}"
-    local skip_usb=0
     local ps_path=""
 
     if ! command -v bluetoothctl >/dev/null 2>&1 || ! bluetoothctl show >/dev/null 2>&1; then
@@ -173,6 +172,24 @@ pair_controller() {
 
     bluetoothctl power on >/dev/null 2>&1 || true
 
+    local scan_pid=""
+    cleanup_scan() {
+        if [ -n "${scan_pid:-}" ] && kill -0 "$scan_pid" 2>/dev/null; then
+            kill "$scan_pid" 2>/dev/null || true
+            wait "$scan_pid" 2>/dev/null || true
+        fi
+        bluetoothctl scan off >/dev/null 2>&1 || true
+        scan_pid=""
+    }
+    on_interrupt() {
+        trap - EXIT INT TERM
+        cleanup_scan
+        echo ""
+        echo "Pairing cancelled."
+        exit 130
+    }
+    trap on_interrupt INT TERM
+
     if [ -n "$mac" ]; then
         mac="$(printf '%s' "$mac" | tr '-' ':' | tr '[:lower:]' '[:upper:]')"
         if [[ ! "$mac" =~ ^([0-9A-F]{2}:){5}[0-9A-F]{2}$ ]]; then
@@ -184,102 +201,53 @@ pair_controller() {
         mac="$(find_usb_ps4_mac || true)"
         if [ -z "$mac" ]; then
             echo "Step 1/3: Plug the PS4 controller into the car via USB..."
-            echo "          (Required for PS4 clones; press Enter to skip USB for a genuine Sony PS4.)"
             while [ -z "$mac" ]; do
-                if [ -t 0 ]; then
-                    if IFS= read -r -t 0.5 _line; then
-                        skip_usb=1
-                        break
-                    fi
-                else
-                    sleep 0.5
-                fi
+                sleep 0.5
                 mac="$(find_usb_ps4_mac || true)"
             done
         fi
 
-        if [ -n "$mac" ]; then
-            echo "Detected PS4 controller over USB: $mac"
-            sleep 1
-            ps_path="$(find_usb_ps4_sysfs "$mac" || true)"
-            if [ -n "$ps_path" ] && [ -e "$ps_path" ]; then
-                echo "Step 2/3: Unplug the USB cable now..."
-                while [ -e "$ps_path" ]; do
-                    sleep 0.5
-                done
+        echo "Detected PS4 controller over USB: $mac"
+        sleep 1
+        ps_path="$(find_usb_ps4_sysfs "$mac" || true)"
+        if [ -n "$ps_path" ] && [ -e "$ps_path" ]; then
+            echo "Step 2/3: Unplug the USB cable now..."
+            while [ -e "$ps_path" ]; do
                 sleep 0.5
-            fi
+            done
+            sleep 0.5
         fi
     fi
 
-    if [ -n "$mac" ] && bluetoothctl info "$mac" 2>/dev/null | grep -q "Connected: yes"; then
+    if bluetoothctl info "$mac" 2>/dev/null | grep -q "Connected: yes"; then
         echo "Controller $mac is already paired and connected."
     else
-        if [ -n "$mac" ]; then
-            bluetoothctl remove "$mac" >/dev/null 2>&1 || true
-        fi
+        bluetoothctl remove "$mac" >/dev/null 2>&1 || true
 
-        local scan_pid="" scan_log=""
-        cleanup_scan() {
-            if [ -n "${scan_pid:-}" ] && kill -0 "$scan_pid" 2>/dev/null; then
-                kill "$scan_pid" 2>/dev/null || true
-                wait "$scan_pid" 2>/dev/null || true
-            fi
-            bluetoothctl scan off >/dev/null 2>&1 || true
-            if [ -n "${scan_log:-}" ]; then
-                rm -f "$scan_log"
-            fi
-            scan_pid=""
-            scan_log=""
-        }
-        on_interrupt() {
-            trap - EXIT INT TERM
-            cleanup_scan
-            echo ""
-            echo "Pairing cancelled."
-            exit 130
-        }
         trap cleanup_scan EXIT
-        trap on_interrupt INT TERM
 
-        scan_log="$(mktemp)"
         echo "Step 3/3: Hold SHARE + PS (~5 s) until the light bar double-blinks..."
-        bluetoothctl --timeout 90 scan on >"$scan_log" 2>&1 &
+        bluetoothctl --timeout 90 scan on >/dev/null 2>&1 &
         scan_pid=$!
 
-        local found=0 elapsed=0 line cand
+        local found=0 elapsed=0
         while [ "$elapsed" -lt 120 ]; do
-            if [ -n "$mac" ]; then
-                if bluetoothctl devices 2>/dev/null | grep -qi "$mac"; then
-                    found=1
-                    break
-                fi
-            elif [ -n "$scan_log" ] && [ -r "$scan_log" ]; then
-                while IFS= read -r cand; do
-                    if ! bluetoothctl info "$cand" 2>/dev/null | grep -q "Connected: yes"; then
-                        mac="$cand"
-                        found=1
-                        break 2
-                    fi
-                done < <(
-                    tr -d '\r' <"$scan_log" 2>/dev/null \
-                        | sed -E $'s/\x1b\\[[0-9;]*[a-zA-Z]//g' \
-                        | sed -nE 's/.*Device ([0-9A-Fa-f:]{17}) .*Wireless Controller.*/\1/p' \
-                        | tr '[:lower:]' '[:upper:]'
-                )
+            if bluetoothctl devices 2>/dev/null | grep -qi "$mac"; then
+                found=1
+                break
             fi
             sleep 0.5
             elapsed=$((elapsed + 1))
         done
 
-        if [ "$found" -ne 1 ] || [ -z "$mac" ]; then
+        if [ "$found" -ne 1 ]; then
             cleanup_scan
             trap - EXIT INT TERM
             echo "" >&2
-            echo "ERROR: Timed out waiting for PS4 controller in pairing mode." >&2
+            echo "ERROR: Timed out waiting for PS4 controller $mac in pairing mode." >&2
             echo "Troubleshooting:" >&2
-            echo "  - If using a PS4 clone, make sure you plugged it in via USB first (Step 1)." >&2
             echo "  - Hold SHARE + PS (~5 s) until the light bar flashes in rapid double blinks." >&2
+            echo "  - If it fails to enter pairing mode, re-run and plug in via USB when prompted." >&2
             return 1
         fi
 
@@ -305,6 +273,8 @@ pair_controller() {
         cleanup_scan
         trap - EXIT INT TERM
     fi
+
+    trap - INT TERM
 
     if ! bluetoothctl info "$mac" 2>/dev/null | grep -q "Connected: yes"; then
         echo "ERROR: Paired $mac, but failed to connect. Press PS once or re-run '$0 pair'." >&2
