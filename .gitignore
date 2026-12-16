@@ -49,3 +49,5 @@ packages/*
 packages/*/core
 !packages/vnc/.air
 !packages/rviz2/.air
+__pycache__/
+*.py[cod]
