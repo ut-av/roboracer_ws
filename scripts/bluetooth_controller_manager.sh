@@ -226,9 +226,21 @@ pair_controller() {
                 wait "$scan_pid" 2>/dev/null || true
             fi
             bluetoothctl scan off >/dev/null 2>&1 || true
-            [ -n "${scan_log:-}" ] && rm -f "$scan_log"
+            if [ -n "${scan_log:-}" ]; then
+                rm -f "$scan_log"
+            fi
+            scan_pid=""
+            scan_log=""
         }
-        trap cleanup_scan EXIT INT TERM
+        on_interrupt() {
+            trap - EXIT INT TERM
+            cleanup_scan
+            echo ""
+            echo "Pairing cancelled."
+            exit 130
+        }
+        trap cleanup_scan EXIT
+        trap on_interrupt INT TERM
 
         scan_log="$(mktemp)"
         echo "Step 3/3: Hold SHARE + PS (~5 s) until the light bar double-blinks..."
@@ -242,7 +254,7 @@ pair_controller() {
                     found=1
                     break
                 fi
-            else
+            elif [ -n "$scan_log" ] && [ -r "$scan_log" ]; then
                 while IFS= read -r cand; do
                     if ! bluetoothctl info "$cand" 2>/dev/null | grep -q "Connected: yes"; then
                         mac="$cand"
