@@ -295,12 +295,18 @@ pair_controller() {
             printf '%s\n' "$info" | grep -q "Paired: yes" && printf '%s\n' "$info" | grep -q "Bonded: yes"
         }
 
+        run_bt_pair() {
+            bluetoothctl --agent NoInputNoOutput --timeout 20 pair "$mac" 2>&1 \
+                | sed -u 's/Pairing successful/Pairing successful — finishing setup (trusting, connecting, and verifying joystick), please wait.../' \
+                || true
+        }
+
         if ! is_bonded_and_paired; then
-            bluetoothctl --agent NoInputNoOutput --timeout 20 pair "$mac" || true
+            run_bt_pair
             if ! is_bonded_and_paired; then
                 echo "Bonding did not complete. Make sure the controller is still double-flashing (hold SHARE + PS ~5 s if not), retrying..."
                 sleep 2
-                bluetoothctl --agent NoInputNoOutput --timeout 20 pair "$mac" || true
+                run_bt_pair
             fi
         fi
 
@@ -336,6 +342,7 @@ pair_controller() {
         return 1
     fi
 
+    echo "Connected — waiting for joystick input device (/dev/input/js*)..."
     local tries=0 cap=""
     joy_info=""
     while [ "$tries" -lt 16 ]; do
