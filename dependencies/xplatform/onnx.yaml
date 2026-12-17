@@ -1,0 +1,5 @@
+name: onnx
+version: 1.0.0
+# Required by torch.onnx.export (av_imitation/scripts/export_onnx.py).
+pip:
+  - onnx
