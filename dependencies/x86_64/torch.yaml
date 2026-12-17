@@ -1,0 +1,16 @@
+name: torch
+version: 1.0.0
+# GPU-enabled PyTorch for x86_64 Linux workstations / UTCS GPU lab machines
+# running ROS 2 Jazzy (Ubuntu 24.04 / Python 3.12). Shadows airfield's shared
+# x86_64/torch.yaml (which defaults TORCH_INSTALL_TARGET to cpu). The standard
+# x86_64 PyPI wheel bundles CUDA 12.x runtime libraries and degrades cleanly
+# to CPU execution when no NVIDIA GPU is attached. Set TORCH_GPU_WHL_TAG
+# (e.g. cu128) to pull from a specific PyTorch CUDA wheel index instead.
+user:
+  - >-
+    set -eu;
+    if [ -n "${TORCH_GPU_WHL_TAG:-}" ]; then
+      python3 -m pip install --break-system-packages --no-cache-dir torch --index-url "https://download.pytorch.org/whl/${TORCH_GPU_WHL_TAG}";
+    else
+      python3 -m pip install --break-system-packages --no-cache-dir torch;
+    fi
