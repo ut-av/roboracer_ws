@@ -1,5 +1,6 @@
 name: onnx
 version: 1.0.0
 # Required by torch.onnx.export (av_imitation/scripts/export_onnx.py).
+# Pinned to 1.17.0 so pip keeps Debian's apt numpy 1.26.4 (cv_bridge ABI) instead of pulling numpy>=2.
 pip:
-  - onnx
+  - onnx==1.17.0
