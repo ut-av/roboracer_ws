@@ -1,0 +1,5 @@
+name: python3-msgpack
+version: 1.0.0
+# Required by Tutorial 7 Cosmos VLA client (car_deploy/roboracer_chunk_buffered_client.py).
+system:
+  - apt-get update && apt-get install -y --no-install-recommends python3-msgpack && rm -rf /var/lib/apt/lists/*
