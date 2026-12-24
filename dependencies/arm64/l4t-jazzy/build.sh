@@ -94,17 +94,22 @@ echo "Done: $IMAGE_TAG"
 # with an opaque "image not found" (airfield.yaml sets pull_base_image: false, so
 # Docker won't go looking for it in a registry either).
 if [ -f "$PROJECT_YAML" ]; then
-    CONFIGURED="$(sed -n 's/^base_image:[[:space:]]*//p' "$PROJECT_YAML" | head -1)"
+    CONFIGURED="$(awk '
+        /^base_image:[[:space:]]*[^#[:space:]]+/ { sub(/^base_image:[[:space:]]*/, ""); sub(/[[:space:]]*#.*/, ""); print; exit }
+        /^base_image:[[:space:]]*(#.*)?$/ { in_map=1; next }
+        in_map && /^[^[:space:]#]/ { in_map=0 }
+        in_map && /^[[:space:]]+(arm64|aarch64):[[:space:]]*/ { sub(/^[[:space:]]+(arm64|aarch64):[[:space:]]*/, ""); sub(/[[:space:]]*#.*/, ""); print; exit }
+    ' "$PROJECT_YAML")"
     if [ -n "$CONFIGURED" ] && [ "$CONFIGURED" != "$IMAGE_TAG" ]; then
         cat >&2 <<EOF
 
 WARN: this car is not on the fleet's JetPack version.
-      airfield.yaml base_image : $CONFIGURED
-      built on this host       : $IMAGE_TAG
+      airfield.yaml base_image.arm64 : $CONFIGURED
+      built on this host             : $IMAGE_TAG
 
-      Either reflash the car to the fleet version, or point base_image: at
-      $IMAGE_TAG in $PROJECT_YAML for local use (don't commit that).
-      If the whole fleet has moved, update base_image: once and rebuild on each car.
+      Either reflash the car to the fleet version, or point base_image.arm64
+      at $IMAGE_TAG in $PROJECT_YAML for local use (don't commit that).
+      If the whole fleet has moved, update base_image.arm64 once and rebuild on each car.
 EOF
     fi
 fi

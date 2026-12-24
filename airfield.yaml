@@ -3,18 +3,22 @@ name: roboracer_ws
 version: 0.1.0
 ros_distro: jazzy
 # Project-wide default container base image. Individual packages inherit this
-# unless they set their own `base_image:`. Single source of truth for the
-# L4T-matched base; the fleet standard is JetPack 7.2.1 = L4T R39.2.1.
+# unless they set their own `base_image:`. Scoped to `arm64` so Jetson cars
+# use the L4T-matched base (JetPack 7.2.1 = L4T R39.2.1) while x86_64 lab
+# machines automatically fall back to Airfield's ROS 2 Jazzy desktop image
+# (`osrf/ros:jazzy-desktop`).
 #
 # The tag carries the FULL L4T release (r39.2.1), not NVIDIA's apt dist (r39.2),
 # because one dist serves several point releases — see dependencies/arm64/l4t-jazzy.
 # Build it per car with dependencies/arm64/l4t-jazzy/build.sh, which derives the
 # tag from that car's own L4T version and warns if it differs from this line.
 # When the whole fleet moves to a new JetPack, update this once and rebuild.
-base_image: roboracer/l4t-jazzy:r39.2.1
-# That image is built on each car and exists in no registry, so airfield must
-# never try to download a newer copy of it (the build would fail).
-pull_base_image: false
+base_image:
+  arm64: roboracer/l4t-jazzy:r39.2.1
+# The arm64 L4T image is built on each car and exists in no registry, so
+# airfield must never try to pull it on arm64 (x86_64 still pulls normally).
+pull_base_image:
+  arm64: false
 subprojects:
   # ut-av's copy of ut-amrl/amrl_msgs, which adds the airfield.yaml that lets
   # airfield build it from source for the packages that use its messages.
